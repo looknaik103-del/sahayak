@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth'
+import { auth } from '../firebase'
 
 type Module = 'everyday' | 'property'
 type ServiceRole = 'customer' | 'provider' | 'agency'
@@ -14,7 +16,7 @@ const copy = {
     phoneText: 'Enter your Indian mobile number. We’ll use it to set up your account.',
     continue: 'Continue', phonePlaceholder: '10-digit mobile number',
     otpTitle: 'Verify your mobile number', otpText: 'Enter the 6-digit code to continue.',
-    otpPreview: 'Design preview: SMS delivery is not connected yet.',
+    otpPreview: 'A 6-digit verification code has been sent to your mobile number.',
     verify: 'Verify & continue', changeNumber: 'Change number',
     profileTitle: 'Let’s create your profile', profileText: 'A few details help us make Saha-yak more useful.',
     fullName: 'Full name', city: 'Your city', chooseCity: 'Choose your city',
@@ -44,7 +46,7 @@ const copy = {
     phoneTitle: 'ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ', phoneText: 'ನಿಮ್ಮ ಭಾರತೀಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.',
     continue: 'ಮುಂದುವರಿಸಿ', phonePlaceholder: '10 ಅಂಕಿಗಳ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ',
     otpTitle: 'ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ಪರಿಶೀಲಿಸಿ', otpText: 'ಮುಂದುವರಿಸಲು 6 ಅಂಕಿಗಳ ಕೋಡ್ ನಮೂದಿಸಿ.',
-    otpPreview: 'ವಿನ್ಯಾಸ ಪೂರ್ವವೀಕ್ಷಣೆ: SMS ಸೇವೆ ಇನ್ನೂ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ.',
+    otpPreview: 'ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಗೆ 6 ಅಂಕಿಗಳ ಪರಿಶೀಲನಾ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ.',
     verify: 'ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಮುಂದುವರಿಸಿ', changeNumber: 'ಸಂಖ್ಯೆ ಬದಲಾಯಿಸಿ',
     profileTitle: 'ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ರಚಿಸೋಣ', profileText: 'ಕೆಲವು ವಿವರಗಳು Saha-yak ಅನ್ನು ನಿಮಗೆ ಉಪಯುಕ್ತವಾಗಿಸುತ್ತವೆ.',
     fullName: 'ಪೂರ್ಣ ಹೆಸರು', city: 'ನಿಮ್ಮ ನಗರ', chooseCity: 'ನಗರ ಆಯ್ಕೆಮಾಡಿ',
@@ -80,6 +82,11 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
   const [language, setLanguage] = useState<'en' | 'kn'>('en')
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
+  const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null)
+  const [firebaseUid, setFirebaseUid] = useState('')
+  const [isSendingOtp, setIsSendingOtp] = useState(false)
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false)
+  const recaptchaVerifier = useRef<RecaptchaVerifier | null>(null)
   const [name, setName] = useState('')
   const [city, setCity] = useState('')
   const [email, setEmail] = useState('')
@@ -96,6 +103,54 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
   const toggle = <T extends string,>(value: T, values: T[], setter: (next: T[]) => void) => {
     setter(values.includes(value) ? values.filter(x => x !== value) : [...values, value])
   }
+  const sendOtp = async () => {
+    if (phone.length !== 10) {
+      setError('Please enter a valid 10-digit mobile number.')
+      return
+    }
+    setError('')
+    setIsSendingOtp(true)
+    try {
+      if (!recaptchaVerifier.current) {
+        recaptchaVerifier.current = new RecaptchaVerifier(auth, 'recaptcha-container', { size: 'invisible' })
+      }
+      const result = await signInWithPhoneNumber(auth, '+91' + phone, recaptchaVerifier.current)
+      setConfirmationResult(result)
+      setOtp('')
+      setStep(2)
+    } catch (err) {
+      console.error('Firebase phone authentication error:', err)
+      recaptchaVerifier.current?.clear()
+      recaptchaVerifier.current = null
+      setError(err instanceof Error ? err.message : 'Unable to send OTP. Please try again.')
+    } finally {
+      setIsSendingOtp(false)
+    }
+  }
+
+  const verifyOtp = async () => {
+    if (otp.length !== 6) {
+      setError('Enter the 6-digit verification code.')
+      return
+    }
+    if (!confirmationResult) {
+      setError('Please request a new verification code.')
+      return
+    }
+    setError('')
+    setIsVerifyingOtp(true)
+    try {
+      const credential = await confirmationResult.confirm(otp)
+      setFirebaseUid(credential.user.uid)
+      setStep(3)
+    } catch (err) {
+      console.error('Firebase OTP verification error:', err)
+      setError(err instanceof Error ? err.message : 'Invalid verification code. Please try again.')
+    } finally {
+      setIsVerifyingOtp(false)
+    }
+  }
+
   const nextFromModules = () => {
     if (!modules.length) { setError(t.chooseAtLeast); return }
     setError('')
@@ -103,7 +158,7 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
   }
   const finish = () => {
     const profile = {
-      phone, name, city, email, language, modules,
+      phone: '+91' + phone, firebaseUid, phoneVerified: true, name, city, email, language, modules,
       roles: { everyday: serviceSelected, property: propertySelected },
       setupComplete: true,
     }
@@ -152,8 +207,9 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
             <h1>{t.phoneTitle}</h1><p>{t.phoneText}</p>
             <label className="ob-label">Mobile number</label>
             <div className="ob-phone-field"><span>🇮🇳 +91</span><input value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" placeholder={t.phonePlaceholder} /></div>
+            <div id="recaptcha-container" />
             {error && <div className="ob-error">{error}</div>}
-            <button className="ob-btn ob-btn-primary ob-full" onClick={() => { if (phone.length !== 10) { setError('Please enter a valid 10-digit mobile number.'); return } setError(''); setStep(2) }}>{t.continue} <span>→</span></button>
+            <button className="ob-btn ob-btn-primary ob-full" onClick={sendOtp} disabled={isSendingOtp}>{isSendingOtp ? 'Sending OTP…' : t.continue} <span>→</span></button>
             <button className="ob-back-link" onClick={() => setStep(0)}>← {t.back}</button>
           </section>}
 
@@ -163,8 +219,8 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
             <div className="ob-otp-field"><input aria-label="Six digit OTP" value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="• • • • • •" /></div>
             <div className="ob-preview-note">ⓘ {t.otpPreview}</div>
             {error && <div className="ob-error">{error}</div>}
-            <button className="ob-btn ob-btn-primary ob-full" onClick={() => { if (otp.length !== 6) { setError('Enter all 6 digits to preview the next screen.'); return } setError(''); setStep(3) }}>{t.verify} <span>→</span></button>
-            <button className="ob-back-link" onClick={() => setStep(1)}>← {t.changeNumber}</button>
+            <button className="ob-btn ob-btn-primary ob-full" onClick={verifyOtp} disabled={isVerifyingOtp}>{isVerifyingOtp ? 'Verifying…' : t.verify} <span>→</span></button>
+            <button className="ob-back-link" onClick={() => { setConfirmationResult(null); setOtp(''); setError(''); setStep(1) }}>← {t.changeNumber}</button>
           </section>}
 
           {step === 3 && <section className="ob-form-card ob-profile-card">
