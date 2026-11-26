@@ -88,6 +88,7 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
   const [propertySelected, setPropertySelected] = useState<PropertyRole[]>([])
   const [error, setError] = useState('')
   const t = copy[language]
+  const labels: Record<string, string> = t
   const totalSteps = useMemo(() => 4 + (modules.includes('everyday') ? 1 : 0) + (modules.includes('property') ? 1 : 0), [modules])
 
   const toggle = <T extends string,>(value: T, values: T[], setter: (next: T[]) => void) => {
@@ -189,7 +190,7 @@ export default function Onboarding({ onComplete }: { onComplete: () => void }) {
 
           {step === 4 && modules.includes('everyday') && <section className="ob-form-card ob-select-card">
             <span className="ob-kicker">EVERYDAY SERVICES</span><h1>{t.serviceRolesTitle}</h1><p>{t.serviceRolesText}</p>
-            {serviceRoles.map(role => <button key={role.id} className={'ob-role-card ' + (serviceSelected.includes(role.id) ? 'is-selected' : '')} onClick={() => toggle(role.id, serviceSelected, setServiceSelected)}><span className="ob-role-icon">{role.icon}</span><span className="ob-module-copy"><b>{t[role.id]}</b><small>{t[role.id + 'Desc']}</small></span><span className="ob-check">{serviceSelected.includes(role.id) ? '✓' : ''}</span></button>)}
+            {serviceRoles.map(role => <button key={role.id} className={'ob-role-card ' + (serviceSelected.includes(role.id) ? 'is-selected' : '')} onClick={() => toggle(role.id, serviceSelected, setServiceSelected)}><span className="ob-role-icon">{role.icon}</span><span className="ob-module-copy"><b>{labels[role.id]}</b><small>{labels[role.id + 'Desc']}</small></span><span className="ob-check">{serviceSelected.includes(role.id) ? '✓' : ''}</span></button>)}
             {error && <div className="ob-error">{error}</div>}
             <button className="ob-btn ob-btn-primary ob-full" onClick={() => { if (!serviceSelected.length) { setError(t.selectRole); return } setError(''); setStep(modules.includes('property') ? 5 : 6) }}>{t.continue} <span>→</span></button><button className="ob-back-link" onClick={() => setStep(3.5)}>← {t.back}</button>
           </section>}
